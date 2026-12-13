@@ -96,6 +96,15 @@ export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose })
                 {category.title}
               </Link>
             ))}
+            {showAdminMenu && (
+              <Link
+                href="/admin"
+                className={`mobile-category-link admin-category-link ${pathname.startsWith('/admin') ? 'active' : ''}`}
+                onClick={onClose}
+              >
+                관리자
+              </Link>
+            )}
           </nav>
 
           <div className="sub-menu-links">
@@ -204,6 +213,10 @@ export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose })
         }
 
         .mobile-category-link.active {
+          color: var(--color-orange-accent);
+        }
+
+        .admin-category-link {
           color: var(--color-orange-accent);
         }
 
