@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { SERVICE_CATEGORIES } from '@/lib/serviceCategories';
+import { isSuperAdmin } from '@/lib/roles';
+import { getCurrentUserRole } from '@/lib/memberProfiles';
 
 export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose }) {
   const [user, setUser] = useState(null);
@@ -14,8 +16,9 @@ export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose })
   useEffect(() => {
     const checkRole = (session) => {
       if (session?.user) {
-        const role = session.user.user_metadata?.role || 'user';
-        setUserRole(role);
+        getCurrentUserRole(session.user)
+          .then(setUserRole)
+          .catch(() => setUserRole(null));
       } else {
         setUserRole(null);
       }
@@ -36,7 +39,7 @@ export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose })
     return () => subscription.unsubscribe();
   }, []);
 
-  const showAdminMenu = userRole === 'super_admin' || userRole === 'staff_admin';
+  const showAdminMenu = isSuperAdmin(userRole);
   const isLoggedIn = Boolean(user);
   const displayName = user?.user_metadata?.name || user?.email || '일반 회원';
 
@@ -120,6 +123,9 @@ export default function MenuOverlay({ isOpen, isBannerVisible = true, onClose })
             </div>
 
             <div className="association-links">
+              <Link href="/member-directory" className="menu-sub-item" onClick={onClose}>회원 소개</Link>
+              <Link href="/advisors" className="menu-sub-item" onClick={onClose}>자문위원 소개</Link>
+              <Link href="/membership" className="menu-sub-item" onClick={onClose}>회원 등급</Link>
               {showAdminMenu && (
                 <Link href="/admin" className="menu-sub-item icon-link logout-btn" onClick={onClose}>
                   관리자 대시보드

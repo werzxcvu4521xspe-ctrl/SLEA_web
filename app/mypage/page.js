@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { BOOKMARK_STORAGE_KEY } from '@/components/BookmarkButton';
 import { supabase } from '@/lib/supabaseClient';
 import { DEFAULT_SHOP_PRODUCTS } from '@/lib/shopProducts';
+import { ensureCurrentUserProfile, profileToMember } from '@/lib/memberProfiles';
 
 const SHOP_STORAGE_KEY = 'sejong_shop_products';
 const MENTORING_STORAGE_KEY = 'sejong_sero_service_mentoring-day';
@@ -65,32 +66,13 @@ const getUserBrand = (user) => (
 
 const MEMBER_GRADE_LABELS = {
   super_admin: { label: '최고 관리자', className: 'grade-admin' },
-  staff_admin: { label: '운영 관리자', className: 'grade-admin' },
   entrepreneur: { label: '정회원', className: 'grade-full' },
   entrepreneur_pending: { label: '정회원 승인 대기중', className: 'grade-pending' },
   visitor: { label: '일반회원', className: 'grade-general' }
 };
 
-const ROLE_DECISION_STORAGE_KEY = 'sejong_member_role_decisions';
-
-// 관리자 페이지의 승인/반려 결정을 읽어 현재 계정의 등급에 반영한다.
-const readRoleDecision = (user) => {
-  if (typeof window === 'undefined' || !user) return null;
-
-  try {
-    const decisions = JSON.parse(localStorage.getItem(ROLE_DECISION_STORAGE_KEY) || '{}');
-    const byEmail = user.email ? decisions[user.email.toLowerCase()] : null;
-    if (byEmail?.role) return byEmail.role;
-
-    const matched = Object.values(decisions).find((entry) => entry?.userId && entry.userId === user.id);
-    return matched?.role || null;
-  } catch {
-    return null;
-  }
-};
-
-const getMemberGrade = (user, decidedRole) => {
-  const role = decidedRole || user?.user_metadata?.role;
+const getMemberGrade = (user, profileRole) => {
+  const role = profileRole || user?.user_metadata?.role;
   return MEMBER_GRADE_LABELS[role] || MEMBER_GRADE_LABELS.visitor;
 };
 
@@ -98,7 +80,8 @@ export default function MyPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
-  const [decidedRole, setDecidedRole] = useState(null);
+  const [profileRole, setProfileRole] = useState(null);
+  const [savedProfile, setSavedProfile] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
   const [shopItems, setShopItems] = useState([]);
   const [mentoringItems, setMentoringItems] = useState([]);
@@ -127,7 +110,7 @@ export default function MyPage() {
 
   // Profile edit toggle state
   const [isProfileEditOpen, setIsProfileEditOpen] = useState(false);
-  const [profileForm, setProfileForm] = useState({ name: '', brand: '' });
+  const [profileForm, setProfileForm] = useState({ name: '', brand: '', phone: '' });
   const [profileMsg, setProfileMsg] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
 
@@ -236,8 +219,8 @@ export default function MyPage() {
 
   const userName = user?.user_metadata?.name || user?.email?.split('@')[0] || 'SELO 회원';
   const userBrand = getUserBrand(user);
-  const effectiveRole = decidedRole || user?.user_metadata?.role;
-  const memberGrade = getMemberGrade(user, decidedRole);
+  const effectiveRole = profileRole || user?.user_metadata?.role;
+  const memberGrade = getMemberGrade(user, profileRole);
   const isPendingApproval = effectiveRole === 'entrepreneur_pending';
 
   const refreshDashboard = () => {
@@ -257,8 +240,10 @@ export default function MyPage() {
         return;
       }
 
+      const profile = await ensureCurrentUserProfile(session.user);
+      setSavedProfile(profile);
       setUser(session.user);
-      setDecidedRole(readRoleDecision(session.user));
+      setProfileRole(profileToMember(profile).role);
       refreshDashboard();
       setLoading(false);
     };
@@ -270,8 +255,10 @@ export default function MyPage() {
         router.replace('/login');
         return;
       }
+      ensureCurrentUserProfile(session.user)
+        .then((profile) => { setSavedProfile(profile); setProfileRole(profileToMember(profile).role); })
+        .catch(() => setProfileRole('visitor'));
       setUser(session.user);
-      setDecidedRole(readRoleDecision(session.user));
       refreshDashboard();
       setLoading(false);
     });
@@ -295,15 +282,17 @@ export default function MyPage() {
     if (!user) return;
     setProfileForm({
       name: user.user_metadata?.name || userName || '',
-      brand: userBrand || ''
+      brand: savedProfile?.brand ?? userBrand ?? '',
+      phone: savedProfile?.phone ?? user.user_metadata?.phone ?? ''
     });
-  }, [user, userName, userBrand]);
+  }, [user, userName, userBrand, savedProfile]);
 
   const toggleProfileEdit = () => {
     if (!isProfileEditOpen && user) {
       setProfileForm({
         name: user.user_metadata?.name || userName || '',
-        brand: userBrand || ''
+        brand: savedProfile?.brand ?? userBrand ?? '',
+        phone: savedProfile?.phone ?? user.user_metadata?.phone ?? ''
       });
     }
     setProfileMsg('');
@@ -326,18 +315,28 @@ export default function MyPage() {
 
     const nextName = profileForm.name.trim();
     const nextBrand = profileForm.brand.trim();
+    const nextPhone = profileForm.phone.trim();
+    if (nextPhone && !/^\+?[0-9() -]{8,20}$/.test(nextPhone)) {
+      setProfileMsg('올바른 전화번호를 입력해 주세요.');
+      setProfileSaving(false);
+      return;
+    }
 
     try {
+      const result = await supabase.from('profiles').update({ name: nextName, brand: nextBrand, phone: nextPhone }).eq('id', user.id).select().single();
+      if (result.error) throw result.error;
+      setSavedProfile(result.data);
       const { data, error } = await supabase.auth.updateUser({
         data: {
           name: nextName,
           brand: nextBrand,
+          phone: nextPhone,
           company_name: nextBrand
         }
       });
 
       if (error) {
-        setProfileMsg(error.message || '회원정보 수정 중 오류가 발생했습니다.');
+        setProfileMsg('회원정보는 저장되었지만 로그인 표시 정보 동기화에 실패했습니다. 다시 저장해 주세요.');
         setProfileSaving(false);
         return;
       }
@@ -716,6 +715,10 @@ export default function MyPage() {
                 <input value={user?.email || ''} disabled />
                 <small>이메일은 여기서 변경할 수 없습니다.</small>
               </div>
+              <div className="profile-edit-field">
+                <label htmlFor="profile-phone">전화번호</label>
+                <input id="profile-phone" type="tel" autoComplete="tel" maxLength={20} value={profileForm.phone} onChange={(e) => updateProfileField('phone', e.target.value)} placeholder="010-1234-5678" />
+              </div>
               <div className="profile-edit-actions">
                 <button type="submit" className="profile-save-btn" disabled={profileSaving}>
                   {profileSaving ? '저장 중...' : '저장하기'}
@@ -930,61 +933,8 @@ export default function MyPage() {
         </article>
 
         <article className="panel wide">
-          <div className="panel-title-row">
-            <span>SERO TALK</span>
-            <strong>내 게시물 관리</strong>
-          </div>
-          <div className="reaction-grid">
-            {talkReports.map((post) => (
-              <div key={post.id} className="reaction-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '15px' }}>
-                <div>
-                  <span className="talk-type-tag" style={{ display: 'inline-block', fontSize: '10px', background: 'var(--color-orange-accent)', color: '#fff', padding: '3px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
-                    {post.type}
-                  </span>
-                  {post.images && post.images.length > 0 && (
-                    <div style={{ display: 'flex', gap: '6px', margin: '8px 0' }}>
-                      {post.images.slice(0, 3).map((src, idx) => (
-                        <div key={idx} style={{ position: 'relative', width: '44px', height: '44px', flex: '0 0 auto', overflow: 'hidden', border: '1px solid #e4e4e7' }}>
-                          <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                        </div>
-                      ))}
-                      {post.images.length > 3 && (
-                        <span style={{ fontSize: '11px', color: '#999', alignSelf: 'center' }}>+{post.images.length - 3}</span>
-                      )}
-                    </div>
-                  )}
-                  <strong style={{ display: 'block', fontSize: '16px', margin: '8px 0', color: 'var(--color-charcoal-deep)' }}>{post.title}</strong>
-                  <p style={{ fontSize: '13px', color: '#666', margin: '0 0 12px 0', lineHeight: '1.4', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {post.content || '(내용 없음)'}
-                  </p>
-                  <div style={{ fontSize: '12px', color: '#999' }}>
-                    <b>{post.views}</b> 조회 · <b>{post.comments}</b> 댓글 · <b>{post.likes}</b> 좋아요
-                  </div>
-                </div>
-                
-                <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #eee', paddingTop: '12px', marginTop: 'auto' }}>
-                  <button 
-                    type="button" 
-                    onClick={() => startEditPost(post)}
-                    style={{ flex: 1, padding: '8px 12px', fontSize: '12px', background: '#f4f4f5', border: '1px solid #e4e4e7', borderRadius: '4px', cursor: 'pointer', fontWeight: '700', color: '#3f3f46', transition: 'background-color 0.2s' }}
-                  >
-                    수정하기
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={() => deletePost(post.id)}
-                    style={{ flex: 1, padding: '8px 12px', fontSize: '12px', background: '#fee2e2', border: '1px solid #fca5a5', color: '#991b1b', borderRadius: '4px', cursor: 'pointer', fontWeight: '700', transition: 'background-color 0.2s' }}
-                  >
-                    삭제하기
-                  </button>
-                </div>
-              </div>
-            ))}
-            {talkReports.length === 0 && (
-              <div className="empty-state">세로 토크에 올린 게시물이 아직 없습니다.</div>
-            )}
-          </div>
-          <Link href="/sero-talk" className="text-link">세로 토크 글쓰기 →</Link>
+          <div className="panel-title-row"><span>SERO TALK</span><strong>내 게시물 관리</strong></div>
+          <Link href="/sero-talk" className="text-link">세로 토크 게시물 보기</Link>
         </article>
       </section>
 
