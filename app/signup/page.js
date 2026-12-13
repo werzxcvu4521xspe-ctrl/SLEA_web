@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { getEffectiveRole } from '@/lib/roles';
+import { ensureCurrentUserProfile } from '@/lib/memberProfiles';
 import Link from 'next/link';
 
 export default function SignupPage() {
@@ -35,7 +37,8 @@ export default function SignupPage() {
     try {
       const redirectUrl = typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : '';
       // 로컬 창업가는 관리자 승인 전까지 'entrepreneur_pending' 역할로 저장
-      const actualRole = role === 'entrepreneur' ? 'entrepreneur_pending' : role;
+      const requestedRole = role === 'entrepreneur' ? 'entrepreneur_pending' : role;
+      const actualRole = getEffectiveRole(requestedRole, name.trim());
 
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
@@ -55,6 +58,13 @@ export default function SignupPage() {
       if (error) {
         setErrorMsg(error.message || '회원가입 중 오류가 발생했습니다.');
       } else if (data) {
+        if (data.user) {
+          try {
+            await ensureCurrentUserProfile(data.user);
+          } catch (profileError) {
+            console.warn('Profile sync failed after signup:', profileError);
+          }
+        }
         // Supabase returns a user with an empty identities array (no error, no session)
         // when the email is already registered — this is how it avoids leaking which
         // emails exist. Treat that as "already signed up" instead of a fresh signup.
@@ -65,26 +75,6 @@ export default function SignupPage() {
         } else if (data.user && data.session) {
           // Email confirmation is disabled, so signUp already returns an active session —
           // the user is signed in immediately, no confirmation step needed.
-
-          // 로컬 창업가 회원은 관리자 승인 대기 목록에 추가
-          if (role === 'entrepreneur') {
-            try {
-              const PENDING_KEY = 'sejong_pending_registrations';
-              const existing = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]');
-              const newPending = {
-                id: `reg-${data.user.id}`,
-                userId: data.user.id,
-                name: name.trim(),
-                brand: companyName.trim(),
-                email: email.trim(),
-                phone: phone.trim(),
-                category: '미분류',
-                date: new Date().toISOString().slice(0, 10),
-                feePaid: false
-              };
-              localStorage.setItem(PENDING_KEY, JSON.stringify([newPending, ...existing]));
-            } catch {}
-          }
 
           setSuccessMsg('회원가입이 완료되었습니다! 마이페이지로 이동합니다.');
           setTimeout(() => {

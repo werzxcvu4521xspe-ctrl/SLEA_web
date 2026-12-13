@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { ensureCurrentUserProfile } from '@/lib/memberProfiles';
 import Link from 'next/link';
 
 export default function LoginPage() {
@@ -26,6 +27,7 @@ export default function LoginPage() {
       if (error) {
         setErrorMsg(error.message || '이메일 또는 비밀번호가 올바르지 않습니다.');
       } else if (data?.user) {
+        await ensureCurrentUserProfile(data.user);
         router.push('/mypage');
         router.refresh();
       }

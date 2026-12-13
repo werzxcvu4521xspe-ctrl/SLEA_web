@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { SERVICE_CATEGORIES } from '@/lib/serviceCategories';
 import MenuOverlay from './MenuOverlay';
 import SearchOverlay from './SearchOverlay';
+import { isSuperAdmin } from '@/lib/roles';
+import { getCurrentUserRole } from '@/lib/memberProfiles';
 
 export default function Navigation() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -18,8 +20,9 @@ export default function Navigation() {
     const checkRole = () => {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
-          const role = session.user.user_metadata?.role || 'user';
-          setUserRole(role);
+          getCurrentUserRole(session.user)
+            .then(setUserRole)
+            .catch(() => setUserRole(null));
         } else {
           setUserRole(null);
         }
@@ -37,7 +40,7 @@ export default function Navigation() {
     };
   }, []);
 
-  const showAdminMenu = userRole === 'super_admin' || userRole === 'staff_admin';
+  const showAdminMenu = isSuperAdmin(userRole);
 
   return (
     <>

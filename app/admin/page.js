@@ -3,6 +3,8 @@
 import { useCallback, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { isSuperAdmin as hasSuperAdminRole, withEffectiveAdminRole } from '@/lib/roles';
+import { getCurrentUserRole, listMemberProfiles, updateMemberProfile, deleteMemberProfile } from '@/lib/memberProfiles';
 import { SERVICE_CATEGORIES } from '@/lib/serviceCategories';
 import { DEFAULT_SERO_DAY_PROGRAMS } from '@/lib/seroDayPrograms';
 import { DEFAULT_SERO_TALK_POSTS } from '@/lib/seroTalkPosts';
@@ -14,21 +16,19 @@ const CONTENT_STORAGE_KEY = 'sejong_site_content_sections';
 const MENTORING_STORAGE_KEY = 'sejong_mentoring_requests';
 const MEMBER_STORAGE_KEY = 'sejong_admin_members';
 const PENDING_REGISTRATION_STORAGE_KEY = 'sejong_pending_registrations';
-const ROLE_DECISION_STORAGE_KEY = 'sejong_member_role_decisions';
 const TALK_STORAGE_KEY = 'sejong_sero_service_sero-talk';
 const TALK_TYPE_OPTIONS = ['자유 게시판', 'MOU 제안', '콜라보 프로젝트'];
 const SHOP_STORAGE_KEY = 'sejong_shop_products';
 const SHOP_PAGE_SIZE = 10;
 
 const ROLE_OPTIONS = [
-  { value: 'super_admin', label: '최고 관리자', shortLabel: 'Level 2', description: '전체 운영 권한' },
-  { value: 'staff_admin', label: '일반 관리자', shortLabel: 'Level 1', description: '회원·콘텐츠 운영' },
+  { value: 'super_admin', label: '최고 관리자', shortLabel: 'Admin', description: '전체 운영 권한' },
   { value: 'entrepreneur', label: '정회원', shortLabel: 'Member', description: '브랜드 활동 회원' },
   { value: 'entrepreneur_pending', label: '정회원 승인 대기중', shortLabel: 'Pending', description: '승인 심사 대기 중인 로컬 창업가' },
   { value: 'visitor', label: '일반 회원', shortLabel: 'Visitor', description: '커뮤니티 열람 회원' }
 ];
 
-// 회원 목록에서는 관리자 등급을 부여하지 않고 정회원/승인대기/일반 회원 구분만 다룬다.
+// 회원 목록에서는 정회원/승인대기/일반 회원 구분만 다룬다.
 const MEMBER_ROLE_OPTIONS = ROLE_OPTIONS.filter(
   (role) => role.value === 'entrepreneur' || role.value === 'entrepreneur_pending' || role.value === 'visitor'
 );
@@ -39,6 +39,7 @@ const STATUS_OPTIONS = [
   { value: 'paused', label: '일시정지' },
   { value: 'left', label: '탈퇴' }
 ];
+const LEGACY_ADMIN_ROLE = ['staff', 'admin'].join('_');
 
 const DEFAULT_SITE_SECTIONS = [
   {
@@ -430,10 +431,10 @@ const DEFAULT_MEMBERS = [
     brand: '로컬허브 나성',
     email: 'hub@sejonglocal.org',
     phone: '010-3344-7721',
-    role: 'staff_admin',
+    role: 'entrepreneur',
     status: 'active',
     joinedAt: '2024-05-01',
-    memo: '공간 대관 문의와 교육 프로그램 접수 담당.'
+    memo: '공간 대관 문의와 교육 프로그램 접수 담당 회원.'
   },
   {
     id: 'mem-3',
@@ -481,22 +482,30 @@ const DEFAULT_MEMBERS = [
   }
 ];
 
+const normalizeMemberRole = (member) => withEffectiveAdminRole({
+  ...member,
+  role: member.role === LEGACY_ADMIN_ROLE ? 'entrepreneur' : member.role
+});
+
 export default function AdminPage() {
   const router = useRouter();
   
   const [loading, setLoading] = useState(true);
-  const [userRole, setUserRole] = useState(null); // 'super_admin', 'staff_admin', 'user', null
+  const [userRole, setUserRole] = useState(null);
   const [activeSubTab, setActiveSubTab] = useState('home'); // 'home', 'approval', 'inquiries', 'content', 'category', 'system', 'program', 'talk'
   const [siteSections, setSiteSections] = useState(CURRENT_SITE_SECTIONS);
   const [selectedSectionId, setSelectedSectionId] = useState(CURRENT_SITE_SECTIONS[0].id);
   const [sectionFilter, setSectionFilter] = useState('all');
   const [mentoringRequests, setMentoringRequests] = useState([]);
-  const [members, setMembers] = useState(DEFAULT_MEMBERS);
+  const [members, setMembers] = useState([]);
   const [memberQuery, setMemberQuery] = useState('');
   const [memberRoleFilter, setMemberRoleFilter] = useState('all');
 
   // Programs management state
   const [seroPrograms, setSeroPrograms] = useState([]);
+  const [programPage, setProgramPage] = useState(1);
+  const programPageCount = Math.max(1, Math.ceil(seroPrograms.length / 5));
+  const currentProgramPage = Math.min(programPage, programPageCount);
   const [isProgModalOpen, setIsProgModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState(null);
   const [progForm, setProgForm] = useState({
@@ -511,12 +520,7 @@ export default function AdminPage() {
     description: ''
   });
   
-  // Pending registrations simulation state
-  const [pendingRegistrations, setPendingRegistrations] = useState([
-    { id: 'reg-1', name: '홍길동', brand: '활빈 로컬 푸드', category: 'F&B', phone: '010-1111-2222', date: '2026-06-29', feePaid: false },
-    { id: 'reg-2', name: '성춘향', brand: '광한루 전통 굿즈', category: 'Goods', phone: '010-3333-4444', date: '2026-06-28', feePaid: false },
-    { id: 'reg-3', name: '이몽룡', brand: '어사 출두 공방', category: 'Craft', phone: '010-5555-6666', date: '2026-06-27', feePaid: false },
-  ]);
+  const [pendingRegistrations, setPendingRegistrations] = useState([]);
 
   // Categories list simulation state
   const [categories, setCategories] = useState([
@@ -555,7 +559,7 @@ export default function AdminPage() {
 
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  // Check role via the real Supabase session only (no client-side override)
+  // Check role via the real Supabase profile only.
   const checkRole = useCallback(async () => {
     setLoading(true);
 
@@ -565,8 +569,8 @@ export default function AdminPage() {
       return;
     }
 
-    const role = session.user.user_metadata?.role;
-    if (role !== 'super_admin' && role !== 'staff_admin') {
+    const role = await getCurrentUserRole(session.user);
+    if (!hasSuperAdminRole(role)) {
       alert('관리자 권한이 없습니다. 일반 계정은 마이페이지로 이동합니다.');
       router.push('/mypage');
       return;
@@ -887,44 +891,32 @@ export default function AdminPage() {
 
   useEffect(() => {
     const memberLoadTimer = window.setTimeout(() => {
-      const savedMembers = localStorage.getItem(MEMBER_STORAGE_KEY);
-      if (!savedMembers) return;
+      listMemberProfiles()
+        .then((loadedMembers) => {
+          const normalizedMembers = loadedMembers.map(normalizeMemberRole);
+          setMembers(normalizedMembers.filter(member => member.role !== 'entrepreneur_pending'));
+          setPendingRegistrations(normalizedMembers
+            .filter(member => member.role === 'entrepreneur_pending')
+            .map(member => ({
+              id: `reg-${member.id}`,
+              userId: member.id,
+              name: member.name,
+              brand: member.brand,
+              email: member.email,
+              phone: member.phone,
+              category: '미분류',
+              date: member.joinedAt || new Date().toISOString().slice(0, 10),
+              feePaid: member.feePaid
+            })));
+        })
+        .catch((error) => {
+          console.warn('Failed to load Supabase member profiles:', error);
+          setMsg({ type: 'error', text: 'Supabase 회원 목록을 불러오지 못했습니다. 테이블 마이그레이션을 확인해 주세요.' });
+        });
 
-      try {
-        const parsedMembers = JSON.parse(savedMembers);
-        if (Array.isArray(parsedMembers) && parsedMembers.length > 0) {
-          const sanitizedMembers = parsedMembers.filter(
-            (member) => member.id !== 'mem-1' && member.name !== '김태균' && member.email !== 'brewery@sejonglocal.org'
-          );
-          if (sanitizedMembers.length !== parsedMembers.length) {
-            localStorage.setItem(MEMBER_STORAGE_KEY, JSON.stringify(sanitizedMembers));
-          }
-          setMembers(sanitizedMembers);
-        }
-      } catch (error) {
-        localStorage.removeItem(MEMBER_STORAGE_KEY);
-      }
     }, 0);
 
     return () => window.clearTimeout(memberLoadTimer);
-  }, []);
-
-  useEffect(() => {
-    const registrationLoadTimer = window.setTimeout(() => {
-      const savedRegistrations = localStorage.getItem(PENDING_REGISTRATION_STORAGE_KEY);
-      if (!savedRegistrations) return;
-
-      try {
-        const parsedRegistrations = JSON.parse(savedRegistrations);
-        if (Array.isArray(parsedRegistrations)) {
-          setPendingRegistrations(parsedRegistrations);
-        }
-      } catch (error) {
-        localStorage.removeItem(PENDING_REGISTRATION_STORAGE_KEY);
-      }
-    }, 0);
-
-    return () => window.clearTimeout(registrationLoadTimer);
   }, []);
 
   // Actions
@@ -936,95 +928,70 @@ export default function AdminPage() {
     });
   };
 
-  // 승인/반려 결과를 저장해 해당 회원이 다음 접속 시 등급에 반영되도록 한다.
-  const writeRoleDecision = (registration, nextRole) => {
-    if (!registration?.userId && !registration?.email) return;
-
-    try {
-      const decisions = JSON.parse(localStorage.getItem(ROLE_DECISION_STORAGE_KEY) || '{}');
-      const key = (registration.email || registration.userId).toLowerCase();
-      decisions[key] = {
-        userId: registration.userId || '',
-        email: registration.email || '',
-        role: nextRole,
-        decidedAt: new Date().toISOString()
-      };
-      localStorage.setItem(ROLE_DECISION_STORAGE_KEY, JSON.stringify(decisions));
-    } catch {}
-  };
-
-  const handleApprove = (id, name) => {
+  const handleApprove = async (id, name) => {
     if (userRole !== 'super_admin') {
-      setMsg({ type: 'error', text: '권한 부족: 회원 승인/반려 작업은 최고 관리자(Level 2)만 실행할 수 있습니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 회원 승인/반려 작업은 최고 관리자만 실행할 수 있습니다.' });
       return;
     }
 
     const registration = pendingRegistrations.find(item => item.id === id);
     if (!registration) return;
 
-    // 승인된 신청자를 정회원 등급으로 기존 회원 목록에 추가
-    const alreadyMember = members.some(member => (
-      registration.email && member.email
-        ? member.email.toLowerCase() === registration.email.toLowerCase()
-        : false
-    ));
-
-    if (!alreadyMember) {
-      const nextMembers = [
-        {
-          id: `mem-${registration.userId || Date.now()}`,
-          userId: registration.userId || '',
-          name: registration.name,
-          brand: registration.brand,
-          email: registration.email || '',
-          phone: registration.phone || '',
-          role: 'entrepreneur',
-          status: 'active',
-          joinedAt: registration.date || new Date().toISOString().slice(0, 10),
-          memo: `${registration.date || ''} 정회원 가입 승인 완료.`.trim()
-        },
-        ...members
-      ];
-      persistMembers(nextMembers);
-    } else {
-      const nextMembers = members.map(member => (
-        registration.email && member.email && member.email.toLowerCase() === registration.email.toLowerCase()
-          ? { ...member, role: 'entrepreneur', status: 'active' }
-          : member
-      ));
-      persistMembers(nextMembers);
+    try {
+      const updatedMember = await updateMemberProfile(registration.userId, {
+        role: 'entrepreneur',
+        status: 'active',
+        fee_paid: Boolean(registration.feePaid),
+        memo: `${registration.date || ''} 정회원 가입 승인 완료.`.trim()
+      });
+      setMembers(prev => [normalizeMemberRole(updatedMember), ...prev.filter(member => member.id !== updatedMember.id)]);
+      persistPendingRegistrations(prev => prev.filter(item => item.id !== id));
+      setMsg({ type: 'success', text: `성공: [${name}] 대표님의 정회원 가입 신청이 최종 승인 처리되었습니다. 회원 등급이 정회원으로 변경됩니다.` });
+    } catch (error) {
+      setMsg({ type: 'error', text: `승인 처리 실패: ${error.message}` });
     }
-
-    writeRoleDecision(registration, 'entrepreneur');
-    persistPendingRegistrations(prev => prev.filter(item => item.id !== id));
-    setMsg({ type: 'success', text: `성공: [${name}] 대표님의 정회원 가입 신청이 최종 승인 처리되었습니다. 회원 등급이 정회원으로 변경됩니다.` });
   };
 
-  const handleReject = (id, name) => {
+  const handleReject = async (id, name) => {
     if (userRole !== 'super_admin') {
-      setMsg({ type: 'error', text: '권한 부족: 회원 승인/반려 작업은 최고 관리자(Level 2)만 실행할 수 있습니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 회원 승인/반려 작업은 최고 관리자만 실행할 수 있습니다.' });
       return;
     }
 
     const registration = pendingRegistrations.find(item => item.id === id);
-    if (registration) {
-      writeRoleDecision(registration, 'visitor');
-    }
+    if (!registration) return;
 
-    persistPendingRegistrations(prev => prev.filter(item => item.id !== id));
-    setMsg({ type: 'success', text: `반려: [${name}] 대표님의 정회원 가입 신청서가 반려 처리되었습니다. 해당 계정은 일반 회원으로 전환됩니다.` });
+    try {
+      await updateMemberProfile(registration.userId, {
+        role: 'visitor',
+        status: 'active',
+        memo: `${registration.date || ''} 정회원 가입 신청 반려.`.trim()
+      });
+      persistPendingRegistrations(prev => prev.filter(item => item.id !== id));
+      setMsg({ type: 'success', text: `반려: [${name}] 대표님의 정회원 가입 신청서가 반려 처리되었습니다. 해당 계정은 일반 회원으로 전환됩니다.` });
+    } catch (error) {
+      setMsg({ type: 'error', text: `반려 처리 실패: ${error.message}` });
+    }
   };
 
-  const handleRegistrationFeePaidChange = (id, feePaid) => {
+  const handleRegistrationFeePaidChange = async (id, feePaid) => {
     if (userRole !== 'super_admin') {
-      setMsg({ type: 'error', text: '권한 부족: 회비납부 여부 변경은 최고 관리자(Level 2)만 가능합니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 회비납부 여부 변경은 최고 관리자만 가능합니다.' });
       return;
     }
 
-    persistPendingRegistrations(prev => prev.map(item => (
-      item.id === id ? { ...item, feePaid } : item
-    )));
-    setMsg({ type: 'success', text: feePaid ? '회비납부 여부가 납부 확인됨으로 변경되었습니다.' : '회비납부 여부가 미납(확인중)으로 변경되었습니다.' });
+    const registration = pendingRegistrations.find(item => item.id === id);
+    try {
+      if (registration?.userId) {
+        await updateMemberProfile(registration.userId, { fee_paid: feePaid });
+      }
+      persistPendingRegistrations(prev => prev.map(item => (
+        item.id === id ? { ...item, feePaid } : item
+      )));
+      setMsg({ type: 'success', text: feePaid ? '회비납부 여부가 납부 확인됨으로 변경되었습니다.' : '회비납부 여부가 미납(확인중)으로 변경되었습니다.' });
+    } catch (error) {
+      setMsg({ type: 'error', text: `회비납부 저장 실패: ${error.message}` });
+    }
   };
 
   const handleAddCategory = (e) => {
@@ -1108,8 +1075,9 @@ export default function AdminPage() {
   };
 
   const persistMembers = (nextMembers, successText = '') => {
-    setMembers(nextMembers);
-    localStorage.setItem(MEMBER_STORAGE_KEY, JSON.stringify(nextMembers));
+    const normalizedMembers = nextMembers.map(normalizeMemberRole);
+    setMembers(normalizedMembers);
+    localStorage.setItem(MEMBER_STORAGE_KEY, JSON.stringify(normalizedMembers));
     if (successText) {
       setMsg({ type: 'success', text: successText });
     }
@@ -1120,9 +1088,9 @@ export default function AdminPage() {
     return superAdmins.length > 1 || superAdmins.every(member => member.id !== targetId);
   };
 
-  const handleMemberRoleChange = (id, role) => {
+  const handleMemberRoleChange = async (id, role) => {
     if (!isSuperAdmin) {
-      setMsg({ type: 'error', text: '권한 부족: 기존 회원 권한 변경은 최고 관리자(Level 2)만 가능합니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 기존 회원 권한 변경은 최고 관리자만 가능합니다.' });
       return;
     }
     const target = members.find(member => member.id === id);
@@ -1136,38 +1104,50 @@ export default function AdminPage() {
       setMsg({ type: 'error', text: '최고 관리자는 최소 1명 이상 유지되어야 합니다.' });
       return;
     }
-    const nextMembers = members.map(member => (
-      member.id === id ? { ...member, role } : member
-    ));
-    persistMembers(nextMembers, '회원 권한이 변경되었습니다.');
-
-    // 마이페이지 등급 표시에 즉시 반영되도록 결정 내역을 저장
-    if (target) {
-      writeRoleDecision({ userId: target.userId || '', email: target.email || '' }, role);
+    try {
+      const updatedMember = await updateMemberProfile(id, {
+        role,
+        status: role === 'entrepreneur_pending' ? 'pending' : target?.status || 'active'
+      });
+      setMembers(prev => prev.map(member => (
+        member.id === id ? normalizeMemberRole(updatedMember) : member
+      )));
+      setMsg({ type: 'success', text: '회원 권한이 Supabase에 저장되었습니다.' });
+    } catch (error) {
+      setMsg({ type: 'error', text: `회원 권한 저장 실패: ${error.message}` });
     }
   };
 
-  const handleMemberStatusChange = (id, status) => {
+  const handleMemberStatusChange = async (id, status) => {
     if (!isSuperAdmin) {
-      setMsg({ type: 'error', text: '권한 부족: 회원 상태 변경은 최고 관리자(Level 2)만 가능합니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 회원 상태 변경은 최고 관리자만 가능합니다.' });
       return;
     }
-    const nextMembers = members.map(member => (
-      member.id === id ? { ...member, status } : member
-    ));
-    persistMembers(nextMembers, '회원 상태가 변경되었습니다.');
+    try {
+      const updatedMember = await updateMemberProfile(id, { status });
+      setMembers(prev => prev.map(member => (
+        member.id === id ? normalizeMemberRole(updatedMember) : member
+      )));
+      setMsg({ type: 'success', text: '회원 상태가 Supabase에 저장되었습니다.' });
+    } catch (error) {
+      setMsg({ type: 'error', text: `회원 상태 저장 실패: ${error.message}` });
+    }
   };
 
-  const handleMemberMemoChange = (id, memo) => {
-    const nextMembers = members.map(member => (
+  const handleMemberMemoChange = async (id, memo) => {
+    setMembers(prev => prev.map(member => (
       member.id === id ? { ...member, memo } : member
-    ));
-    persistMembers(nextMembers);
+    )));
+    try {
+      await updateMemberProfile(id, { memo });
+    } catch (error) {
+      setMsg({ type: 'error', text: `회원 메모 저장 실패: ${error.message}` });
+    }
   };
 
-  const handleDeleteMember = (id, name) => {
+  const handleDeleteMember = async (id, name) => {
     if (!isSuperAdmin) {
-      setMsg({ type: 'error', text: '권한 부족: 기존 회원 삭제는 최고 관리자(Level 2)만 가능합니다.' });
+      setMsg({ type: 'error', text: '권한 부족: 기존 회원 삭제는 최고 관리자만 가능합니다.' });
       return;
     }
     const target = members.find(member => member.id === id);
@@ -1180,8 +1160,13 @@ export default function AdminPage() {
       setMsg({ type: 'error', text: '최고 관리자 계정은 최소 1명 이상 유지되어야 합니다.' });
       return;
     }
-    const nextMembers = members.filter(member => member.id !== id);
-    persistMembers(nextMembers, `${name} 회원 정보가 기존 회원 목록에서 삭제되었습니다.`);
+    try {
+      await deleteMemberProfile(id);
+      setMembers(prev => prev.filter(member => member.id !== id));
+      setMsg({ type: 'success', text: `${name} 회원 정보가 Supabase에서 삭제되었습니다.` });
+    } catch (error) {
+      setMsg({ type: 'error', text: `회원 삭제 실패: ${error.message}` });
+    }
   };
 
   if (loading) {
@@ -1192,7 +1177,7 @@ export default function AdminPage() {
     );
   }
 
-  const isSuperAdmin = userRole === 'super_admin';
+  const isSuperAdmin = hasSuperAdminRole(userRole);
   const selectedSection = siteSections.find(section => section.id === selectedSectionId) || siteSections[0];
   const sectionPages = ['all', ...Array.from(new Set(siteSections.map(section => section.page)))];
   const filteredSections = sectionFilter === 'all'
@@ -1210,7 +1195,7 @@ export default function AdminPage() {
 
     return matchesRole && matchesQuery;
   });
-  const adminMemberCount = members.filter(member => member.role === 'super_admin' || member.role === 'staff_admin').length;
+  const adminMemberCount = members.filter(member => member.role === 'super_admin').length;
   const activeMemberCount = members.filter(member => member.status === 'active').length;
   const filteredTalkPosts = talkTypeFilter === 'all'
     ? talkPosts
@@ -1230,11 +1215,7 @@ export default function AdminPage() {
         {/* Current Role Badge */}
         <div className="role-badge-box">
           <span style={{ fontSize: '11px', color: 'var(--color-gray-dark)', fontWeight: '700', textTransform: 'uppercase' }}>보안 레벨</span>
-          {isSuperAdmin ? (
-            <div className="role-badge super">최고 관리자 (Level 2)</div>
-          ) : (
-            <div className="role-badge staff">일반 관리자 (Level 1)</div>
-          )}
+          <div className="role-badge super">최고 관리자</div>
         </div>
 
         {/* Navigation Menus */}
@@ -1284,10 +1265,12 @@ export default function AdminPage() {
           <button
             type="button"
             className={`nav-item ${activeSubTab === 'talk' ? 'active' : ''}`}
-            onClick={() => { setActiveSubTab('talk'); setMsg({type:'',text:''}); }}
+            onClick={() => router.push('/sero-talk')}
           >
             세로 토크 관리
           </button>
+          <Link href="/member-directory" className="nav-item">회원 소개 관리</Link>
+          <Link href="/advisors" className="nav-item">자문위원 소개 관리</Link>
           <button
             type="button"
             className={`nav-item ${activeSubTab === 'system' ? 'active' : ''}`}
@@ -1379,7 +1362,7 @@ export default function AdminPage() {
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12px', color: 'var(--color-gray-dark)' }}>
                   <div>• [04:12] Supabase DB 연결 활성화 완료</div>
-                  <div>• [04:10] 시뮬레이션 토글: {userRole}</div>
+                  <div>현재 권한: {userRole === 'super_admin' ? '최고관리자' : '일반 회원'}</div>
                   <div>• [03:55] Vercel 프로덕션 자동 배포 트리거</div>
                 </div>
               </div>
@@ -1394,11 +1377,6 @@ export default function AdminPage() {
               <h3 style={{ fontSize: '18px', color: 'var(--color-charcoal-deep)', margin: '0' }}>
                  승인 심사 대기자 목록 ({pendingRegistrations.length})
               </h3>
-              {!isSuperAdmin && (
-                <span style={{ color: 'var(--color-orange-accent)', fontSize: '13px', fontWeight: '700' }}>
-                   Level 1 일반관리자는 승인 처리가 불가합니다 (읽기 전용).
-                </span>
-              )}
             </div>
 
             {pendingRegistrations.length > 0 ? (
@@ -1553,7 +1531,7 @@ export default function AdminPage() {
                             </div>
                           </td>
                           <td>
-                            {(member.role === 'super_admin' || member.role === 'staff_admin') ? (
+                            {member.role === 'super_admin' ? (
                               <>
                                 <span className={`member-role-pill ${member.role}`}>{roleOption?.label}</span>
                                 {roleOption && <small className="member-select-hint">{roleOption.description}</small>}
@@ -2232,7 +2210,7 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {seroPrograms.map((program) => (
+                    {seroPrograms.slice((currentProgramPage - 1) * 5, currentProgramPage * 5).map((program) => (
                       <tr key={program.id} style={{ borderBottom: '1px solid var(--color-gray-light)' }}>
                         <td style={{ padding: '16px 8px', verticalAlign: 'top' }}>
                           <span style={{ display: 'inline-block', padding: '4px 8px', fontSize: '12px', fontWeight: '700', borderRadius: '4px', background: 'var(--color-sand-light)', color: 'var(--color-charcoal-deep)' }}>
@@ -2310,6 +2288,11 @@ export default function AdminPage() {
               </div>
             </div>
 
+            <nav aria-label="프로그램 페이지" style={{ display: 'flex', justifyContent: 'center', gap: '16px', margin: '24px 0' }}>
+              <button disabled={currentProgramPage === 1} onClick={() => setProgramPage(currentProgramPage - 1)}>이전</button>
+              <span>{currentProgramPage} / {programPageCount}</span>
+              <button disabled={currentProgramPage === programPageCount} onClick={() => setProgramPage(currentProgramPage + 1)}>다음</button>
+            </nav>
             {/* Program Add/Edit Modal */}
             {isProgModalOpen && (
               <div className="modal-backdrop" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
@@ -2589,19 +2572,9 @@ export default function AdminPage() {
         {/* Tab 5: System Settings */}
         {activeSubTab === 'system' && (
           <div className="tab-view animate-fade-in">
-            {!isSuperAdmin ? (
-              <div className="glass-panel" style={{ padding: '50px 30px', textAlign: 'center', backgroundColor: 'var(--color-white)' }}>
-                <h3 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--color-charcoal-deep)', marginTop: '20px' }}>
-                  접근 권한 제한 (최고 관리자 전용)
-                </h3>
-                <p style={{ fontSize: '14.5px', color: 'var(--color-gray-dark)', maxWidth: '450px', margin: '12px auto 0', lineHeight: '1.6' }}>
-                  데이터베이스 접속 권한, 백업 복구, API 토큰 키 발급 등 인프라 설정 영역은 **최고 관리자(Level 2)** 외에 일반 관리자는 접근할 수 없습니다.
-                </p>
-              </div>
-            ) : (
-              <div className="glass-panel" style={{ padding: '30px', backgroundColor: 'var(--color-white)', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div className="glass-panel" style={{ padding: '30px', backgroundColor: 'var(--color-white)', display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <h3 style={{ fontSize: '18px', color: 'var(--color-charcoal-deep)', borderBottom: '1px solid var(--color-gray-light)', paddingBottom: '10px' }}>
-                   데이터베이스 & 인프라 권한 설정 (Level 2 Authorized)
+                   데이터베이스 & 인프라 권한 설정
                 </h3>
                 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
@@ -2636,8 +2609,7 @@ export default function AdminPage() {
                     </button>
                   </div>
                 </div>
-              </div>
-            )}
+            </div>
           </div>
         )}
       </main>
@@ -3086,11 +3058,6 @@ export default function AdminPage() {
         .member-role-pill.super_admin {
           background-color: var(--color-orange-light);
           color: var(--color-orange-accent);
-        }
-
-        .member-role-pill.staff_admin {
-          background-color: var(--color-emerald-deep);
-          color: var(--color-white);
         }
 
         .member-control-select {

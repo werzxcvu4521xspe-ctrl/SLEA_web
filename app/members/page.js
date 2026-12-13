@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { isSuperAdmin } from '@/lib/roles';
+import { getCurrentUserRole } from '@/lib/memberProfiles';
 import Link from 'next/link';
 
 const INITIAL_MEMBERS = [
@@ -28,12 +30,14 @@ function MembersContent() {
     const checkRole = () => {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
-          const role = session.user.user_metadata?.role || 'user';
-          setUserRole(role);
+          getCurrentUserRole(session.user)
+            .then(setUserRole)
+            .catch(() => setUserRole(null))
+            .finally(() => setCheckingAuth(false));
         } else {
           setUserRole(null);
+          setCheckingAuth(false);
         }
-        setCheckingAuth(false);
       });
     };
 
@@ -88,13 +92,12 @@ function MembersContent() {
     );
   }
 
-  const isAdmin = userRole === 'super_admin' || userRole === 'staff_admin';
-  if (!isAdmin) {
+  if (!isSuperAdmin(userRole)) {
     return (
       <div className="container" style={{ padding: '150px 20px', textAlign: 'center', minHeight: '70vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '24px' }}>
         <h2 style={{ fontSize: '28px', fontWeight: '900', color: 'var(--color-charcoal-deep)', letterSpacing: '-0.5px' }}>접근 권한이 제한되었습니다</h2>
         <p style={{ fontSize: '15.5px', color: 'var(--color-gray-dark)', maxWidth: '480px', lineHeight: '1.7', margin: '0' }}>
-          회원관리 등록 현황 및 디렉토리 열람 기능은 사단법인 세종로컬창업가협회의 **승인된 관리자(Level 1 / Level 2)** 권한이 있는 계정만 접근할 수 있습니다.
+          회원관리 등록 현황 및 디렉토리 열람 기능은 사단법인 세종로컬창업가협회의 승인된 최고 관리자 권한이 있는 계정만 접근할 수 있습니다.
         </p>
         <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
           <Link href="/login" className="subscribe-btn" style={{ padding: '12px 28px', height: 'auto', borderRadius: '4px', textDecoration: 'none', display: 'inline-block' }}>
