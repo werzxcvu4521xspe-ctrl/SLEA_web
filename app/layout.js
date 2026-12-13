@@ -168,8 +168,23 @@ const paletteOverride = `
 `;
 
 export const metadata = {
+  metadataBase: new URL('https://sejonglocal.com'),
   title: "세종로컬창업가협회 l SELO",
   description: "세종시 로컬 크리에이터와 브랜드의 성장 가치와 공간을 기록하는 아카이빙 플랫폼",
+  openGraph: {
+    type: 'website',
+    locale: 'ko_KR',
+    siteName: '세종로컬창업가협회 | SELO',
+    title: '세종로컬창업가협회 | SELO',
+    description: '세종의 로컬 창업가, 함께 만드는 성장과 연결.',
+    images: [{ url: '/images/selo-share-20261213.png', width: 1200, height: 630, alt: '세종로컬창업가협회 SELO' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: '세종로컬창업가협회 | SELO',
+    description: '세종의 로컬 창업가, 함께 만드는 성장과 연결.',
+    images: ['/images/selo-share-20261213.png'],
+  },
   verification: {
     google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || "",
     other: {
