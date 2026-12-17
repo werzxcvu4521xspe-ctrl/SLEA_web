@@ -1792,7 +1792,22 @@ export default function AdminPage() {
                         <span>{selectedSection.area}</span>
                       </div>
                     </div>
-                    <div className="preview-hero-card">
+                    <div className="preview-live-site">
+                      <div className="preview-live-site-head">
+                        <span className="toolbar-eyebrow">Live website</span>
+                        <a href={selectedSection.ctaHref || '/'} target="_blank" rel="noreferrer">
+                          새 창에서 보기 ↗
+                        </a>
+                      </div>
+                      <iframe
+                        key={selectedSection.ctaHref || '/'}
+                        title={`${selectedSection.page} 실제 사이트 미리보기`}
+                        src={selectedSection.ctaHref || '/'}
+                        className="preview-live-iframe"
+                      />
+                    </div>
+                    <div className="preview-hero-card preview-edit-result">
+                      <div className="preview-edit-label">선택한 섹션 편집 결과</div>
                       <div className="preview-hero-media">
                         {selectedSection.imageUrl ? (
                           <Image
@@ -3455,8 +3470,54 @@ export default function AdminPage() {
           white-space: nowrap;
         }
 
+        .preview-live-site {
+          background: #f4f4f2;
+          padding: 12px;
+        }
+
+        .preview-live-site-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 4px 4px 10px;
+        }
+
+        .preview-live-site-head .toolbar-eyebrow {
+          color: var(--color-emerald-deep);
+        }
+
+        .preview-live-site-head a {
+          color: var(--color-charcoal-deep);
+          font-size: 11px;
+          font-weight: 900;
+          text-decoration: underline;
+        }
+
+        .preview-live-iframe {
+          display: block;
+          width: 100%;
+          height: 420px;
+          border: 1px solid var(--color-gray-light);
+          border-radius: 8px;
+          background: var(--color-white);
+        }
+
         .preview-hero-card {
           background-color: var(--color-charcoal-deep);
+        }
+
+        .preview-edit-result {
+          border-top: 1px solid rgba(255,255,255,.16);
+        }
+
+        .preview-edit-label {
+          padding: 14px 28px 0;
+          color: var(--color-orange-light);
+          font-size: 11px;
+          font-weight: 900;
+          letter-spacing: .05em;
+          text-transform: uppercase;
         }
 
         .preview-hero-media {
