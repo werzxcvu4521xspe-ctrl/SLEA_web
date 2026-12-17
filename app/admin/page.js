@@ -7,6 +7,7 @@ import { isSuperAdmin as hasSuperAdminRole, withEffectiveAdminRole } from '@/lib
 import { getCurrentUserRole, listMemberProfiles, updateMemberProfile, deleteMemberProfile } from '@/lib/memberProfiles';
 import { SERVICE_CATEGORIES } from '@/lib/serviceCategories';
 import { DEFAULT_SERO_DAY_PROGRAMS } from '@/lib/seroDayPrograms';
+import { loadSiteSections, saveSiteSections, resetSiteSections } from '@/lib/siteSections';
 import { DEFAULT_SERO_TALK_POSTS } from '@/lib/seroTalkPosts';
 import { DEFAULT_SHOP_PRODUCTS } from '@/lib/shopProducts';
 import Link from 'next/link';
@@ -616,6 +617,21 @@ export default function AdminPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!userRole) return;
+    let active = true;
+    loadSiteSections().then((sections) => {
+      if (!active || !sections.length) return;
+      const mergedSections = mergeSectionsWithDefaults(sections);
+      setSiteSections(mergedSections);
+      setSelectedSectionId(mergedSections[0].id);
+    }).catch((error) => {
+      console.error('사이트 콘텐츠 불러오기 실패:', error);
+      setMsg({ type: 'error', text: '사이트 콘텐츠를 불러오지 못했습니다. 기본 화면을 표시합니다.' });
+    });
+    return () => { active = false; };
+  }, [userRole]);
+
   const saveProgramsToStorage = (list) => {
     localStorage.setItem('sejong_sero_programs', JSON.stringify(list));
     setSeroPrograms(list);
@@ -1040,12 +1056,24 @@ export default function AdminPage() {
     event.target.value = '';
   };
 
-  const handleSaveSections = () => {
-    localStorage.setItem(CONTENT_STORAGE_KEY, JSON.stringify(siteSections));
-    setMsg({ type: 'success', text: '사이트 콘텐츠 수정사항이 관리자 브라우저에 저장되었습니다. 배포 반영용 JSON 내보내기도 가능합니다.' });
+  const handleSaveSections = async () => {
+    try {
+      await saveSiteSections(siteSections);
+      localStorage.setItem(CONTENT_STORAGE_KEY, JSON.stringify(siteSections));
+      setMsg({ type: 'success', text: '사이트 콘텐츠가 저장되었습니다. 다른 기기에서도 같은 내용이 표시됩니다.' });
+    } catch (error) {
+      setMsg({ type: 'error', text: `사이트 콘텐츠 저장 실패: ${error.message}` });
+    }
   };
 
-  const handleResetSections = () => {
+  const handleResetSections = async () => {
+    try {
+      await resetSiteSections();
+      await saveSiteSections(CURRENT_SITE_SECTIONS);
+    } catch (error) {
+      setMsg({ type: 'error', text: `콘텐츠 기본값 복원 실패: ${error.message}` });
+      return;
+    }
     setSiteSections(CURRENT_SITE_SECTIONS);
     setSelectedSectionId(CURRENT_SITE_SECTIONS[0].id);
     localStorage.removeItem(CONTENT_STORAGE_KEY);
@@ -1289,8 +1317,8 @@ export default function AdminPage() {
           >
             세로 토크 관리
           </button>
-          <Link href="/member-directory" className="nav-item">회원 소개 관리</Link>
-          <Link href="/advisors" className="nav-item">자문위원 소개 관리</Link>
+          {isSuperAdmin && <Link href="/member-directory" className="nav-item">회원 소개 관리</Link>}
+          {isSuperAdmin && <Link href="/advisors" className="nav-item">자문위원 소개 관리</Link>}
           <button
             type="button"
             className={`nav-item ${activeSubTab === 'system' ? 'active' : ''}`}
@@ -2692,6 +2720,7 @@ export default function AdminPage() {
 
         /* Sidebar styling */
         .admin-sidebar {
+          font-family: var(--font-family-base);
           width: 280px;
           background-color: var(--color-white);
           border-right: 1px solid var(--color-gray-light);
@@ -2766,6 +2795,7 @@ export default function AdminPage() {
           justify-content: space-between;
           padding: 12px 16px;
           border-radius: var(--border-radius-sm);
+          font-family: var(--font-family-base);
           font-size: 14px;
           font-weight: 700;
           color: var(--color-gray-dark);
