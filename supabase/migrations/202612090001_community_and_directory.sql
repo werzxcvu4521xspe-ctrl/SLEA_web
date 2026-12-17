@@ -4,7 +4,7 @@ begin;
 create or replace function public.protect_profile_admin_fields()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is not null and not public.is_super_admin(auth.uid()) then
+  if current_user <> 'postgres' and auth.uid() is not null and not public.is_super_admin(auth.uid()) then
     if tg_op = 'INSERT' then
       new.role := case when new.role in ('entrepreneur', 'entrepreneur_pending') then 'entrepreneur_pending' else 'visitor' end;
       new.status := case when new.role = 'entrepreneur_pending' then 'pending' else 'active' end;
