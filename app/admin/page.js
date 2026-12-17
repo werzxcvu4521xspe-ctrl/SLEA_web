@@ -491,6 +491,7 @@ export default function AdminPage() {
   const router = useRouter();
   
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
   const [userRole, setUserRole] = useState(null);
   const [activeSubTab, setActiveSubTab] = useState('home'); // 'home', 'approval', 'inquiries', 'content', 'category', 'system', 'program', 'talk'
   const [siteSections, setSiteSections] = useState(CURRENT_SITE_SECTIONS);
@@ -562,22 +563,32 @@ export default function AdminPage() {
   // Check role via the real Supabase profile only.
   const checkRole = useCallback(async () => {
     setLoading(true);
+    setAuthError('');
 
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      router.push('/login');
-      return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        router.push('/login');
+        return;
+      }
+
+      const role = await Promise.race([
+        getCurrentUserRole(session.user),
+        new Promise((_, reject) => window.setTimeout(() => reject(new Error('관리자 권한 확인 시간이 초과되었습니다.')), 10000))
+      ]);
+      if (!hasSuperAdminRole(role)) {
+        alert('관리자 권한이 없습니다. 일반 계정은 마이페이지로 이동합니다.');
+        router.push('/mypage');
+        return;
+      }
+
+      setUserRole(role);
+    } catch (error) {
+      console.error('관리자 권한 확인 실패:', error);
+      setAuthError('관리자 권한을 확인하지 못했습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.');
+    } finally {
+      setLoading(false);
     }
-
-    const role = await getCurrentUserRole(session.user);
-    if (!hasSuperAdminRole(role)) {
-      alert('관리자 권한이 없습니다. 일반 계정은 마이페이지로 이동합니다.');
-      router.push('/mypage');
-      return;
-    }
-
-    setUserRole(role);
-    setLoading(false);
   }, [router]);
 
   useEffect(() => {
@@ -1173,6 +1184,15 @@ export default function AdminPage() {
     return (
       <div className="container" style={{ padding: '150px 0', textAlign: 'center', minHeight: '80vh' }}>
         <p style={{ fontWeight: '700', color: 'var(--color-emerald-deep)' }}>보안 관리자 대시보드를 불러오고 있습니다...</p>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="container" style={{ padding: '150px 24px', textAlign: 'center', minHeight: '80vh' }}>
+        <p style={{ fontWeight: '800', color: 'var(--color-orange-accent)', marginBottom: '20px' }}>{authError}</p>
+        <button type="button" className="content-action-btn primary" onClick={checkRole}>다시 확인하기</button>
       </div>
     );
   }
