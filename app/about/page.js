@@ -145,13 +145,15 @@ export default function AboutPage() {
         .info-card {
           min-height: 300px;
           padding: clamp(32px, 4vw, 58px);
-          color: #ffffff;
+          color: #111111;
+          background: #ffffff;
           border-left: 1px solid rgba(255, 255, 255, 0.14);
           transition: background 0.2s ease, color 0.2s ease;
         }
 
         .info-card:hover {
           background: #1d1d1d;
+          color: #ffffff;
         }
 
         .info-card span {
@@ -167,18 +169,27 @@ export default function AboutPage() {
         .info-card strong {
           display: block;
           margin-bottom: 18px;
+          color: #111111;
           font-size: clamp(26px, 2.5vw, 42px);
           font-weight: 900;
           line-height: 1.18;
         }
 
+        .info-card:hover strong {
+          color: #ffffff;
+        }
+
         .info-card p,
         .story-copy p {
-          color: rgba(255, 255, 255, 0.78);
+          color: rgba(17, 17, 17, 0.72);
           font-size: clamp(16px, 1.25vw, 22px);
           font-weight: 600;
           line-height: 1.7;
           word-break: keep-all;
+        }
+
+        .info-card:hover p {
+          color: rgba(255, 255, 255, 0.78);
         }
 
         .info-card em {
