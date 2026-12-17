@@ -1819,16 +1819,26 @@ export default function AdminPage() {
                     <h3>{selectedSection.area}</h3>
                     <p>마지막 수정일: {selectedSection.updatedAt}</p>
                   </div>
-                  <select
-                    className="status-select"
-                    value={selectedSection.status}
-                    onChange={(e) => handleSectionFieldChange('status', e.target.value)}
-                    aria-label="콘텐츠 노출 상태"
-                  >
-                    <option value="published">노출중</option>
-                    <option value="draft">초안</option>
-                    <option value="hidden">숨김</option>
-                  </select>
+                  <div className="live-editor-controls">
+                    <select
+                      className="status-select"
+                      value={selectedSectionId}
+                      onChange={(e) => setSelectedSectionId(e.target.value)}
+                      aria-label="편집할 사이트 섹션 선택"
+                    >
+                      {siteSections.map(section => <option key={section.id} value={section.id}>{section.page} · {section.area}</option>)}
+                    </select>
+                    <select
+                      className="status-select"
+                      value={selectedSection.status}
+                      onChange={(e) => handleSectionFieldChange('status', e.target.value)}
+                      aria-label="콘텐츠 노출 상태"
+                    >
+                      <option value="published">노출중</option>
+                      <option value="draft">초안</option>
+                      <option value="hidden">숨김</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div className="visual-edit-shell">
@@ -1854,7 +1864,7 @@ export default function AdminPage() {
                         className="preview-live-iframe"
                       />
                     </div>
-                    <div className="preview-hero-card preview-edit-result">
+                    <div className="preview-hero-card preview-edit-result legacy-preview">
                       <div className="preview-edit-label">선택한 섹션 편집 결과</div>
                       <div className="preview-hero-media">
                         {selectedSection.imageUrl ? (
@@ -3296,7 +3306,7 @@ export default function AdminPage() {
 
         .content-manager-grid {
           display: grid;
-          grid-template-columns: 340px minmax(0, 1fr);
+          grid-template-columns: minmax(0, 1fr);
           gap: 24px;
           align-items: start;
         }
@@ -3309,8 +3319,16 @@ export default function AdminPage() {
         }
 
         .section-index-panel {
+          display: none;
           position: sticky;
           top: 24px;
+        }
+
+        .live-editor-controls {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          justify-content: flex-end;
         }
 
         .section-index-header,
@@ -3559,6 +3577,10 @@ export default function AdminPage() {
 
         .preview-edit-result {
           border-top: 1px solid rgba(255,255,255,.16);
+        }
+
+        .legacy-preview {
+          display: none;
         }
 
         .preview-edit-label {
