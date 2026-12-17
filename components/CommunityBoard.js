@@ -20,6 +20,8 @@ export default function CommunityBoard() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const permitted = canParticipate(profile);
+  const canReadComments = permitted;
   async function refresh() {
     try { const r = await supabase.from('community_posts').select('*').order('created_at', { ascending: false }); if (r.error) throw r.error; setPosts(r.data || []); setError(''); }
     catch (e) { setError(friendlyError(e)); } finally { setLoading(false); }
@@ -40,12 +42,12 @@ export default function CommunityBoard() {
   const selectedId = selected?.id;
   useEffect(() => {
     let cancelled = false;
-    if (selectedId) supabase.from('community_comments').select('*').eq('post_id', selectedId).order('created_at').then(r => {
+    setComments([]);
+    if (selectedId && canReadComments) supabase.from('community_comments').select('*').eq('post_id', selectedId).order('created_at').then(r => {
       if (!cancelled) { if (r.error) setError(friendlyError(r.error)); else setComments(r.data || []); }
     });
     return () => { cancelled = true; };
-  }, [selectedId]);
-  const permitted = canParticipate(profile);
+  }, [selectedId, canReadComments]);
   const owns = item => permitted && (item.author_id === profile.id || isAdministrator(profile));
   const filtered = posts.filter(p => (category === '전체' || p.category === category) && `${p.title} ${p.body} ${p.author_name}`.toLowerCase().includes(query.toLowerCase()));
   const pages = Math.max(1, Math.ceil(filtered.length / 5));
@@ -89,8 +91,8 @@ export default function CommunityBoard() {
       <button onClick={() => setSelected(null)}>목록으로</button><p className={s.meta}>{selected.category} · {selected.author_name} · {new Date(selected.created_at).toLocaleDateString('ko-KR')}</p>
       <h2>{selected.title}</h2><p className={s.body}>{selected.body}</p><div className={s.photos}>{selected.images.map((url, i) => <img key={url} src={url} alt={`${selected.title} 사진 ${i + 1}`} />)}</div>
       {owns(selected) && <div className={s.toolbar}><button disabled={busy} onClick={() => { setDraft({ ...selected }); setFiles([]); }}>수정</button><button disabled={busy} onClick={() => remove('community_posts', selected)}>삭제</button></div>}
-      <h2>댓글 {comments.length}</h2>{comments.map(c => <div className={s.row} key={c.id}><div><span className={s.meta}>{c.author_name}</span><p className={s.body}>{c.body}</p>{owns(c) && <button disabled={busy} onClick={() => remove('community_comments', c)}>삭제</button>}</div></div>)}
-      {permitted && <form className={s.form} onSubmit={addComment}><label>댓글<textarea required maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} /></label><button disabled={busy}>댓글 등록</button></form>}
+      {canReadComments ? <><h2>댓글 {comments.length}</h2>{comments.map(c => <div className={s.row} key={c.id}><div><span className={s.meta}>{c.author_name}</span><p className={s.body}>{c.body}</p>{owns(c) && <button disabled={busy} onClick={() => remove('community_comments', c)}>삭제</button>}</div></div>)}
+      <form className={s.form} onSubmit={addComment}><label>댓글<textarea required maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} /></label><button disabled={busy}>댓글 등록</button></form></> : <div className={s.status} role="status"><strong>댓글 열람 권한이 필요합니다.</strong><br />게시글은 볼 수 있지만 댓글을 보거나 작성하려면 정회원 승인이 필요합니다.<br /><Link href={profile ? '/membership' : '/login'}>{profile ? '회원 등급 확인' : '로그인하기'}</Link></div>}
     </article> : <>
       <div className={s.toolbar}><select aria-label="게시판 분류" value={category} onChange={e => { setCategory(e.target.value); setPage(1); }}>{['전체', ...COMMUNITY_TYPES].map(t => <option key={t}>{t}</option>)}</select><input type="search" aria-label="게시글 검색" placeholder="제목, 내용, 작성자 검색" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} />
       {permitted ? <button className={s.primary} onClick={() => { setFiles([]); setDraft({ title: '', body: '', category: '동아리 소식', images: [] }); }}>글쓰기</button> : <Link href={profile ? '/membership' : '/login'}>{profile ? '회원 등급 확인' : '로그인'}</Link>}</div>

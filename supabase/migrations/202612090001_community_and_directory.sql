@@ -80,7 +80,7 @@ using ((author_id = auth.uid() and public.can_participate()) or public.is_super_
 with check ((author_id = auth.uid() and public.can_participate()) or public.is_super_admin(auth.uid()));
 create policy posts_delete on public.community_posts for delete to authenticated
 using ((author_id = auth.uid() and public.can_participate()) or public.is_super_admin(auth.uid()));
-create policy comments_read on public.community_comments for select to anon, authenticated using (true);
+create policy comments_read on public.community_comments for select to authenticated using (public.can_participate());
 create policy comments_create on public.community_comments for insert to authenticated with check (author_id = auth.uid() and public.can_participate());
 create policy comments_delete on public.community_comments for delete to authenticated
 using ((author_id = auth.uid() and public.can_participate()) or public.is_super_admin(auth.uid()));
