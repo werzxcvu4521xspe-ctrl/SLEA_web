@@ -5,6 +5,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useParams } from 'next/navigation';
 import BookmarkButton from '@/components/BookmarkButton';
+import { supabase } from '@/lib/supabaseClient';
+import { currentProfile, isAdministrator } from '@/lib/community';
 import {
   DEFAULT_NOTICE_IMAGE,
   DEFAULT_NOTICES,
@@ -16,23 +18,18 @@ export default function NoticeDetailPage() {
   const params = useParams();
   const noticeId = String(params.id);
   const [notices, setNotices] = useState(DEFAULT_NOTICES);
+  const [profile, setProfile] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const savedNotices = localStorage.getItem(NOTICE_STORAGE_KEY);
-      if (!savedNotices) return;
-
-      try {
-        const parsedNotices = JSON.parse(savedNotices);
-        if (Array.isArray(parsedNotices) && parsedNotices.length > 0) {
-          setNotices(parsedNotices.map(normalizeNotice));
-        }
-      } catch (error) {
-        localStorage.removeItem(NOTICE_STORAGE_KEY);
-      }
-    }, 0);
-
-    return () => window.clearTimeout(timer);
+    let active = true;
+    supabase.from('notices').select('*').order('pinned', { ascending: false }).order('created_at', { ascending: false }).then(({ data }) => {
+      if (active && data?.length) setNotices(data.map(item => normalizeNotice({ ...item, date: item.created_at, imageUrl: item.image_url })));
+    });
+    currentProfile().then(value => { if (active) setProfile(value); }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const notice = useMemo(
@@ -46,6 +43,18 @@ export default function NoticeDetailPage() {
       .slice(0, 3),
     [noticeId, notices]
   );
+
+  const canEdit = Boolean(profile && notice && (profile.id === notice.author_id || isAdministrator(profile)));
+  const openEdit = () => { setDraft({ ...notice }); setEditing(true); };
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!draft || !canEdit) return;
+    setSaving(true);
+    const { data, error } = await supabase.from('notices').update({ title: draft.title, category: draft.category, excerpt: draft.excerpt, content: draft.content, image_url: draft.imageUrl || DEFAULT_NOTICE_IMAGE }).eq('id', notice.id).select().single();
+    if (error) alert(`게시글 수정에 실패했습니다: ${error.message}`);
+    else { const updated = normalizeNotice({ ...data, date: data.created_at, imageUrl: data.image_url }); setNotices(items => items.map(item => String(item.id) === String(notice.id) ? updated : item)); setEditing(false); }
+    setSaving(false);
+  };
 
   if (!notice) {
     return (
@@ -118,6 +127,7 @@ export default function NoticeDetailPage() {
           <p>{notice.excerpt}</p>
           <div className="detail-action-row">
             <span className="detail-author">by {notice.author}</span>
+            {canEdit && <button type="button" className="detail-edit-btn" onClick={openEdit}>이 게시글 수정</button>}
             <BookmarkButton
               item={{
                 id: `notice-${notice.id}`,
@@ -143,7 +153,13 @@ export default function NoticeDetailPage() {
         </figure>
 
         <section className="blog-body">
-          {notice.content.split('\n').map((paragraph, index) => (
+          {editing && draft ? <form className="notice-inline-edit" onSubmit={saveEdit}>
+            <label>제목<input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} required /></label>
+            <label>요약<input value={draft.excerpt} onChange={e => setDraft({ ...draft, excerpt: e.target.value })} /></label>
+            <label>본문<textarea value={draft.content} onChange={e => setDraft({ ...draft, content: e.target.value })} rows={10} required /></label>
+            <div><button type="submit" disabled={saving}>{saving ? '저장 중…' : '수정 저장'}</button><button type="button" onClick={() => setEditing(false)}>취소</button></div>
+          </form> : null}
+          {!editing && notice.content.split('\n').map((paragraph, index) => (
             <p key={`${notice.id}-${index}`}>
               {paragraph}
             </p>
@@ -351,6 +367,49 @@ export default function NoticeDetailPage() {
           font-size: 18px;
           font-weight: 900;
           line-height: 1.35;
+        }
+
+        .detail-edit-btn {
+          border: 1px solid #ff5a2a;
+          background: transparent;
+          color: #ff5a2a;
+          padding: 8px 12px;
+          font-weight: 900;
+          cursor: pointer;
+        }
+
+        .notice-inline-edit {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          padding: 24px;
+          background: #f6f6f6;
+        }
+
+        .notice-inline-edit label {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          font-weight: 800;
+        }
+
+        .notice-inline-edit input,
+        .notice-inline-edit textarea {
+          width: 100%;
+          border: 1px solid #d3d3d3;
+          padding: 12px;
+          font: inherit;
+          background: #ffffff;
+        }
+
+        .notice-inline-edit button {
+          margin-right: 8px;
+          padding: 10px 16px;
+          border: 0;
+          background: #ff5a2a;
+          color: white;
+          font-weight: 900;
+          cursor: pointer;
         }
 
         @media (min-width: 768px) {

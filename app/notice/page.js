@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { supabase } from '@/lib/supabaseClient';
 import {
   DEFAULT_NOTICE_IMAGE,
   DEFAULT_NOTICES,
@@ -36,21 +37,12 @@ export default function NoticePage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const savedNotices = localStorage.getItem(NOTICE_STORAGE_KEY);
-      if (!savedNotices) return;
-
-      try {
-        const parsedNotices = JSON.parse(savedNotices);
-        if (Array.isArray(parsedNotices) && parsedNotices.length > 0) {
-          setNotices(parsedNotices.map(normalizeNotice));
-        }
-      } catch (error) {
-        localStorage.removeItem(NOTICE_STORAGE_KEY);
-      }
-    }, 0);
-
-    return () => window.clearTimeout(timer);
+    let active = true;
+    supabase.from('notices').select('*').order('pinned', { ascending: false }).order('created_at', { ascending: false }).then(({ data, error }) => {
+      if (!active || error) return;
+      if (data?.length) setNotices(data.map(item => normalizeNotice({ ...item, id: item.id, date: item.created_at, imageUrl: item.image_url })));
+    });
+    return () => { active = false; };
   }, []);
 
   const categories = NOTICE_CATEGORIES;
@@ -120,7 +112,26 @@ export default function NoticePage() {
       pinned: form.pinned
     };
 
-    persistNotices([nextNotice, ...notices]);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      alert('게시글을 올리려면 먼저 로그인해 주세요.');
+      return;
+    }
+    const { data, error } = await supabase.from('notices').insert({
+      author_id: user.id,
+      title: nextNotice.title,
+      category: nextNotice.category,
+      author: nextNotice.author,
+      excerpt: nextNotice.excerpt,
+      content: nextNotice.content,
+      image_url: nextNotice.imageUrl,
+      pinned: nextNotice.pinned
+    }).select().single();
+    if (error) {
+      alert(`게시글 저장에 실패했습니다: ${error.message}`);
+      return;
+    }
+    setNotices(previous => [normalizeNotice({ ...data, date: data.created_at, imageUrl: data.image_url }), ...previous]);
     setSelectedCategory('전체');
     setIsWriteOpen(false);
     setUploadName('');
