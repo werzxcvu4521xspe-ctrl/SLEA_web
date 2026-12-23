@@ -96,7 +96,7 @@ export default function NoticePage() {
     reader.readAsDataURL(file);
   };
 
-  const handleCreateNotice = (event) => {
+  const handleCreateNotice = async (event) => {
     event.preventDefault();
     if (!form.title.trim() || !form.author.trim() || !form.content.trim()) return;
 

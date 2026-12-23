@@ -2,6 +2,7 @@ import { Noto_Sans_KR } from "next/font/google";
 import "@/styles/globals.css";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
+import VisualContentRuntime from '@/components/VisualContentRuntime';
 import SideScrollNavigator from "@/components/SideScrollNavigator";
 
 const notoSansKr = Noto_Sans_KR({
@@ -203,6 +204,7 @@ export default function RootLayout({ children }) {
           {children}
         </main>
         <SideScrollNavigator />
+        <VisualContentRuntime />
         <Footer />
       </body>
     </html>

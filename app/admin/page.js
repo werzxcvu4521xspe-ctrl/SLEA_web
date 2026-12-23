@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, useEffect } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { isSuperAdmin as hasSuperAdminRole, withEffectiveAdminRole } from '@/lib/roles';
@@ -12,6 +12,7 @@ import { DEFAULT_SERO_TALK_POSTS } from '@/lib/seroTalkPosts';
 import { DEFAULT_SHOP_PRODUCTS } from '@/lib/shopProducts';
 import Link from 'next/link';
 import Image from 'next/image';
+import VisualSiteEditor from '@/components/VisualSiteEditor';
 
 const CONTENT_STORAGE_KEY = 'sejong_site_content_sections';
 const MENTORING_STORAGE_KEY = 'sejong_mentoring_requests';
@@ -489,6 +490,7 @@ const normalizeMemberRole = (member) => withEffectiveAdminRole({
 });
 
 export default function AdminPage() {
+  const previewFrame = useRef(null);
   const router = useRouter();
   
   const [loading, setLoading] = useState(true);
@@ -497,6 +499,18 @@ export default function AdminPage() {
   const [activeSubTab, setActiveSubTab] = useState('home'); // 'home', 'approval', 'inquiries', 'content', 'category', 'system', 'program', 'talk'
   const [siteSections, setSiteSections] = useState(CURRENT_SITE_SECTIONS);
   const [selectedSectionId, setSelectedSectionId] = useState(CURRENT_SITE_SECTIONS[0].id);
+  const sendPreview = () => {
+    const section = siteSections.find(item => item.id === selectedSectionId);
+    if (section) previewFrame.current?.contentWindow?.postMessage({ type: 'selo-section-preview', section }, window.location.origin);
+  };
+  useEffect(() => { sendPreview(); }, [siteSections, selectedSectionId]);
+  useEffect(() => {
+    const ready = event => {
+      if (event.origin === window.location.origin && event.source === previewFrame.current?.contentWindow && event.data?.type === 'selo-preview-ready') sendPreview();
+    };
+    window.addEventListener('message', ready);
+    return () => window.removeEventListener('message', ready);
+  }, [siteSections, selectedSectionId]);
   const [sectionFilter, setSectionFilter] = useState('all');
   const [mentoringRequests, setMentoringRequests] = useState([]);
   const [members, setMembers] = useState([]);
@@ -594,11 +608,12 @@ export default function AdminPage() {
 
   useEffect(() => {
     const roleCheckTimer = window.setTimeout(checkRole, 0);
-    window.addEventListener('storage', checkRole);
+    const onStorage = event => { if (event.key?.includes('auth-token')) checkRole(); };
+    window.addEventListener('storage', onStorage);
     window.addEventListener('sejong_role_update', checkRole);
     return () => {
       window.clearTimeout(roleCheckTimer);
-      window.removeEventListener('storage', checkRole);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('sejong_role_update', checkRole);
     };
   }, [checkRole]);
@@ -1738,7 +1753,8 @@ export default function AdminPage() {
         )}
 
         {/* Tab 4: Site Content Management */}
-        {activeSubTab === 'content' && (
+        {activeSubTab === 'content' && <VisualSiteEditor />}
+        {false && activeSubTab === 'content' && (
           <div className="tab-view animate-fade-in content-manager-view">
             <section className="content-toolbar glass-panel">
               <div>
@@ -1858,9 +1874,11 @@ export default function AdminPage() {
                         </a>
                       </div>
                       <iframe
+                        ref={previewFrame}
+                        onLoad={sendPreview}
                         key={selectedSection.ctaHref || '/'}
                         title={`${selectedSection.page} 실제 사이트 미리보기`}
-                        src={selectedSection.ctaHref || '/'}
+                        src={selectedSection.id === 'home-hero' ? '/' : selectedSection.ctaHref || '/'}
                         className="preview-live-iframe"
                       />
                     </div>
