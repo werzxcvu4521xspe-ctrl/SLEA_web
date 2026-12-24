@@ -138,7 +138,7 @@ export default function NoticeDetailPage() {
                   imageUrl: notice.imageUrl || DEFAULT_NOTICE_IMAGE
                 }}
               />
-              {canEdit && <button type="button" className="detail-edit-btn" onClick={openEdit}>이 게시글 수정</button>}
+              {canEdit && <button type="button" className="detail-edit-btn" onClick={openEdit}>수정</button>}
             </div>
           </div>
         </div>
