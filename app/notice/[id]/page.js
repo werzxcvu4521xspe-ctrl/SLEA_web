@@ -127,17 +127,19 @@ export default function NoticeDetailPage() {
           <p>{notice.excerpt}</p>
           <div className="detail-action-row">
             <span className="detail-author">by {notice.author}</span>
-            {canEdit && <button type="button" className="detail-edit-btn" onClick={openEdit}>이 게시글 수정</button>}
-            <BookmarkButton
-              item={{
-                id: `notice-${notice.id}`,
-                type: '공지사항',
-                title: notice.title,
-                excerpt: notice.excerpt,
-                href: `/notice/${notice.id}`,
-                imageUrl: notice.imageUrl || DEFAULT_NOTICE_IMAGE
-              }}
-            />
+            <div className="detail-action-buttons">
+              <BookmarkButton
+                item={{
+                  id: `notice-${notice.id}`,
+                  type: '공지사항',
+                  title: notice.title,
+                  excerpt: notice.excerpt,
+                  href: `/notice/${notice.id}`,
+                  imageUrl: notice.imageUrl || DEFAULT_NOTICE_IMAGE
+                }}
+              />
+              {canEdit && <button type="button" className="detail-edit-btn" onClick={openEdit}>이 게시글 수정</button>}
+            </div>
           </div>
         </div>
       </header>
@@ -243,6 +245,13 @@ export default function NoticeDetailPage() {
           justify-content: space-between;
           gap: 14px;
           flex-wrap: wrap;
+        }
+
+        .detail-action-buttons {
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          margin-left: auto;
         }
 
         .detail-meta-row span {
@@ -376,6 +385,17 @@ export default function NoticeDetailPage() {
           padding: 8px 12px;
           font-weight: 900;
           cursor: pointer;
+        }
+
+        @media (max-width: 560px) {
+          .detail-action-buttons {
+            width: 100%;
+            margin-left: 0;
+          }
+
+          .detail-action-buttons > * {
+            flex: 1;
+          }
         }
 
         .notice-inline-edit {
