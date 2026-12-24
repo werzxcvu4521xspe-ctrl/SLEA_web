@@ -6,11 +6,12 @@ import Image from 'next/image';
 import { useParams } from 'next/navigation';
 import BookmarkButton from '@/components/BookmarkButton';
 import { supabase } from '@/lib/supabaseClient';
-import { currentProfile, isAdministrator } from '@/lib/community';
+import { currentProfile } from '@/lib/community';
 import {
   DEFAULT_NOTICE_IMAGE,
   DEFAULT_NOTICES,
   NOTICE_STORAGE_KEY,
+  canEditNotice,
   normalizeNotice
 } from '@/lib/notices';
 
@@ -44,7 +45,7 @@ export default function NoticeDetailPage() {
     [noticeId, notices]
   );
 
-  const canEdit = Boolean(profile && notice && (profile.id === notice.author_id || isAdministrator(profile)));
+  const canEdit = canEditNotice(profile, notice);
   const openEdit = () => { setDraft({ ...notice }); setEditing(true); };
   const saveEdit = async (event) => {
     event.preventDefault();
